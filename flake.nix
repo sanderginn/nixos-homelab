@@ -31,5 +31,12 @@
         ./hosts/elitedesk/configuration.nix
       ];
     };
+
+    devShells = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-darwin" "x86_64-linux" ] (system:
+      let pkgs = nixpkgs.legacyPackages.${system}; in {
+        default = pkgs.mkShell {
+          packages = with pkgs; [ sops age ssh-to-age nixos-rebuild-ng ];
+        };
+      });
   };
 }
