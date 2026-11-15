@@ -13,6 +13,7 @@
       modules = [
         disko.nixosModules.disko
         ./hosts/elitedesk/disko.nix
+        ./hosts/elitedesk/disko-data.nix
         ./hosts/elitedesk/hardware-configuration.nix
         ./hosts/elitedesk/configuration.nix
       ];

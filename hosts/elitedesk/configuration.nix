@@ -7,6 +7,10 @@ let
   ];
 in
 {
+  imports = [
+    ./services/snapshots.nix
+  ];
+
   nixpkgs.hostPlatform = "x86_64-linux";
 
   # --- Boot -----------------------------------------------------------------
@@ -24,6 +28,8 @@ in
 
   zramSwap.enable = true;
   services.fstrim.enable = true;
+  # SMART monitoring for HDD
+  services.smartd.enable = true;
 
   # --- Access ---------------------------------------------------------------
   services.openssh = {
