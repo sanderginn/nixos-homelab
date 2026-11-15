@@ -1,0 +1,9 @@
+keys:
+  - &sander age13kp6hfj37n6v4l8nxwjgkmntsckxmnmx36e4kc0gkwj55ascqeuszk5g3j
+  - &elitedesk age1sk5009q5v0044dgamc5l0cz3hsqmewl6rfrvpvyt596a33jt0dhsd02pxp
+creation_rules:
+  - path_regex: secrets/[^/]+\.yaml$
+    key_groups:
+      - age:
+          - *sander
+          - *elitedesk

@@ -8,6 +8,7 @@ let
 in
 {
   imports = [
+    ./services/secrets.nix
     ./services/snapshots.nix
   ];
 
