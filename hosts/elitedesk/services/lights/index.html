@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#16140f">
+<title>Lights</title>
+<style>
+  :root { --bg:#16140f; --card:#221f18; --line:#3a352a; --text:#f3eee3; --muted:#a39b89; --accent:#ffb347; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, system-ui, sans-serif;
+         padding:max(16px, env(safe-area-inset-top)) 16px 32px; }
+  h1 { font-size:22px; margin:4px 0 16px; font-weight:600; }
+  #status { color:var(--muted); font-size:14px; min-height:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; margin-bottom:16px; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .name { font-size:18px; font-weight:600; }
+  .sub { color:var(--muted); font-size:13px; }
+  .power { width:64px; height:36px; border-radius:18px; border:0; background:var(--line); position:relative; }
+  .power::after { content:""; position:absolute; top:4px; left:4px; width:28px; height:28px; border-radius:50%;
+                  background:#fff; transition:transform .2s; }
+  .power.on { background:var(--glow, var(--accent)); }
+  .power.on::after { transform:translateX(28px); }
+  label { display:block; color:var(--muted); font-size:13px; margin:16px 0 6px; }
+  input[type=range] { width:100%; height:36px; accent-color:var(--accent); }
+  input.temp { accent-color:#ffd9a0; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .sw { width:42px; height:42px; border-radius:50%; border:2px solid var(--line); padding:0; }
+  .white { padding:0 14px; height:42px; border-radius:21px; border:1px solid var(--line);
+           background:var(--bg); color:var(--text); font-size:14px; }
+  .picker { width:42px; height:42px; border:2px dashed var(--line); border-radius:50%; padding:0; overflow:hidden;
+            background:conic-gradient(red, yellow, lime, cyan, blue, magenta, red); position:relative; }
+  .picker input { opacity:0; position:absolute; inset:0; width:100%; height:100%; }
+  .off { opacity:.5; }
+  .presets-head { display:flex; justify-content:space-between; align-items:center; }
+  .presets-head h2 { font-size:16px; margin:0; font-weight:600; }
+  .link { background:none; border:0; color:var(--accent); font-size:14px; padding:6px 0; }
+  .presets { margin-top:12px; }
+  .preset { position:relative; padding:0 16px; height:44px; border-radius:22px; border:1px solid var(--line);
+            background:var(--bg); color:var(--text); font-size:15px; }
+  .preset:active { background:var(--line); }
+  .preset .x { display:none; position:absolute; top:-8px; right:-8px; width:24px; height:24px; border-radius:50%;
+               background:#c0392b; color:#fff; font-size:14px; line-height:24px; text-align:center; }
+  .editing .preset .x { display:block; }
+  .editing .preset { border-style:dashed; }
+  .add { border-style:dashed; color:var(--muted); }
+  .empty { color:var(--muted); font-size:14px; }
+  #toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+           background:var(--line); color:var(--text); padding:10px 16px; border-radius:20px; font-size:14px;
+           opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<h1>Lights</h1>
+<div id="status">Loading…</div>
+<div class="card" id="preset-card">
+  <div class="presets-head">
+    <h2>Presets</h2>
+    <button class="link" id="edit-presets">Edit</button>
+  </div>
+  <div class="row presets" id="presets"></div>
+</div>
+<div id="lights"></div>
+<div id="toast"></div>
+
+<script>
+const COLORS = ["#ff2a00", "#ff7a00", "#ffcc00", "#00c46a", "#2b5cff", "#8a2be2", "#ff3b8d"];
+const WHITES = [["Warm", 2200], ["Soft", 2700], ["Neutral", 3500], ["Cool", 4000]];
+const cards = {};
+const pending = {};
+
+async function load() {
+  try {
+    const r = await fetch("/api/state");
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    document.getElementById("status").textContent = data.lights.length ? "" : "No lights paired yet";
+    data.lights.forEach(update);
+  } catch (e) {
+    document.getElementById("status").textContent = "Can't reach the lights right now";
+  }
+}
+
+function send(id, body) {
+  return fetch(`/api/light/${id}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }).then(() => setTimeout(load, 800));
+}
+
+// Send at most every 300 ms while dragging, always send the final value.
+function throttled(id, key) {
+  return (value, final) => {
+    const p = (pending[id + key] ||= { t: 0, timer: null });
+    clearTimeout(p.timer);
+    const go = () => { p.t = Date.now(); send(id, { [key]: value }); };
+    if (final || Date.now() - p.t > 300) go(); else p.timer = setTimeout(go, 300);
+  };
+}
+
+function build(l) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `
+    <div class="head">
+      <div><div class="name"></div><div class="sub"></div></div>
+      <button class="power" aria-label="Power"></button>
+    </div>
+    <label>Brightness</label>
+    <input type="range" class="level" min="1" max="100">
+    <div class="temp-box"><label>White</label>
+      <input type="range" class="temp" min="${l.kelvin_min}" max="${l.kelvin_max}" step="50">
+      <div class="row whites"></div></div>
+    <div class="color-box"><label>Colour</label><div class="row colors"></div></div>`;
+
+  el.querySelector(".power").onclick = () => send(l.id, { on: !cards[l.id].state.on });
+
+  const lvl = el.querySelector(".level"), sendLvl = throttled(l.id, "level");
+  lvl.oninput = () => sendLvl(+lvl.value);
+  lvl.onchange = () => sendLvl(+lvl.value, true);
+
+  const tmp = el.querySelector(".temp"), sendK = throttled(l.id, "kelvin");
+  tmp.oninput = () => sendK(+tmp.value);
+  tmp.onchange = () => sendK(+tmp.value, true);
+
+  const whites = el.querySelector(".whites");
+  WHITES.forEach(([name, k]) => {
+    const b = document.createElement("button");
+    b.className = "white"; b.textContent = name;
+    b.onclick = () => send(l.id, { on: true, kelvin: Math.min(l.kelvin_max, Math.max(l.kelvin_min, k)) });
+    whites.appendChild(b);
+  });
+
+  const colors = el.querySelector(".colors"), sendHex = throttled(l.id, "hex");
+  COLORS.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "sw"; b.style.background = c; b.setAttribute("aria-label", c);
+    b.onclick = () => send(l.id, { on: true, hex: c });
+    colors.appendChild(b);
+  });
+  const pick = document.createElement("div");
+  pick.className = "picker";
+  pick.innerHTML = `<input type="color" aria-label="Custom colour">`;
+  const inp = pick.querySelector("input");
+  inp.oninput = () => sendHex(inp.value);
+  inp.onchange = () => { send(l.id, { on: true }); sendHex(inp.value, true); };
+  colors.appendChild(pick);
+
+  document.getElementById("lights").appendChild(el);
+  return { el, state: l };
+}
+
+function update(l) {
+  const c = (cards[l.id] ||= build(l));
+  c.state = l;
+  const el = c.el, active = document.activeElement;
+  el.classList.toggle("off", !l.available);
+  el.querySelector(".name").textContent = l.name;
+  el.querySelector(".sub").textContent = !l.available ? "Unavailable"
+    : !l.on ? "Off" : l.mode === 2 ? `${l.kelvin} K · ${l.level}%` : `${l.level}%`;
+  const p = el.querySelector(".power");
+  p.classList.toggle("on", l.on);
+  p.style.setProperty("--glow", l.mode !== 2 && l.hex ? l.hex : "#ffb347");
+  const lvl = el.querySelector(".level");
+  if (active !== lvl) lvl.value = l.level;
+  const tmp = el.querySelector(".temp");
+  if (active !== tmp && l.kelvin) tmp.value = l.kelvin;
+  el.querySelector(".temp-box").hidden = !l.temp;
+  el.querySelector(".color-box").hidden = !l.color;
+}
+
+// ---------- presets ----------
+let editing = false;
+
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(t.timer); t.timer = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+async function loadPresets() {
+  try {
+    const r = await fetch("/api/presets");
+    renderPresets((await r.json()).presets);
+  } catch (e) { /* keep what is shown */ }
+}
+
+function renderPresets(list) {
+  const box = document.getElementById("presets");
+  box.innerHTML = "";
+  box.parentElement.classList.toggle("editing", editing);
+  document.getElementById("edit-presets").textContent = editing ? "Done" : "Edit";
+  document.getElementById("edit-presets").hidden = !list.length && !editing;
+
+  list.forEach(p => {
+    const b = document.createElement("button");
+    b.className = "preset";
+    b.textContent = p.name;
+    const x = document.createElement("span");
+    x.className = "x"; x.textContent = "×";
+    b.appendChild(x);
+    b.onclick = async () => {
+      if (editing) {
+        if (!confirm(`Delete preset "${p.name}"?`)) return;
+        await fetch(`/api/presets/${p.id}`, { method: "DELETE" });
+        loadPresets();
+        return;
+      }
+      const r = await fetch(`/api/presets/${p.id}/apply`, { method: "POST" });
+      toast(r.ok ? p.name : "Couldn't reach every light");
+      setTimeout(load, 800);
+    };
+    box.appendChild(b);
+  });
+
+  if (!editing) {
+    const add = document.createElement("button");
+    add.className = "preset add";
+    add.textContent = "+ Save current";
+    add.onclick = async () => {
+      const name = (prompt("Name for this preset (same name overwrites):") || "").trim();
+      if (!name) return;
+      const r = await fetch("/api/presets", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+      });
+      const data = await r.json();
+      toast(r.ok ? `Saved "${data.name}"` : (data.error || "Saving failed"));
+      loadPresets();
+    };
+    box.appendChild(add);
+  }
+}
+
+document.getElementById("edit-presets").onclick = () => { editing = !editing; loadPresets(); };
+
+load();
+loadPresets();
+setInterval(() => { if (!document.hidden) load(); }, 3000);
+setInterval(() => { if (!document.hidden && !editing) loadPresets(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); loadPresets(); } });
+</script>
+</body>
+</html>

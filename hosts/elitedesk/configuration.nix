@@ -10,6 +10,14 @@ in
   imports = [
     ./services/secrets.nix
     ./services/snapshots.nix
+    ./services/karakeep.nix
+    ./services/hermes.nix
+
+    # Enabled at the cutover in step 4:
+    # ./services/cloudflared.nix
+    # ./services/otbr.nix
+    # ./services/matter.nix
+    # ./services/lights.nix
   ];
 
   nixpkgs.hostPlatform = "x86_64-linux";
