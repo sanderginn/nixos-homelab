@@ -13,7 +13,7 @@
     extraOptions = [ "--network=host" ];
   };
 
-  systemd.tmpfiles.rules = [ "d /var/lib/matter 0750 root root -" ];
+  systemd.tmpfiles.rules = [ "d /var/lib/matter 0750 1000 1000 -" ];
 
   systemd.services.podman-matterjs-server = {
     after = [ "otbr-agent.service" ];
