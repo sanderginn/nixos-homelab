@@ -13,10 +13,9 @@ in
     ./services/karakeep.nix
     ./services/hermes.nix
     ./services/cloudflared.nix
-    # Enabled at the cutover in step 4:
-    # ./services/otbr.nix
-    # ./services/matter.nix
-    # ./services/lights.nix
+    ./services/otbr.nix
+    ./services/matter.nix
+    ./services/lights.nix
   ];
 
   nixpkgs.hostPlatform = "x86_64-linux";
